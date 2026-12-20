@@ -1,0 +1,7 @@
+,total cost,avg cost / release,vulns shipped,vulns shipped to HIGH,false alarms,canaries,reviews,deadlines met %,avg scan s,code scanned %
+A: Everything + static,15700.0,25.53,126.0,30.0,13.0,0.0,0.0,28.8,154.3,100.0
+B: Bandit only + static,7365.0,11.98,141.0,31.0,5.0,0.0,0.0,99.0,3.8,100.0
+C: Router + static,7165.0,11.65,137.0,30.0,9.0,0.0,0.0,100.0,62.4,95.1
+D: Router + tuned threshold,7525.0,12.24,109.0,0.0,116.0,0.0,0.0,100.0,62.4,95.1
+E: All code scanners + cost gate,10683.5,17.37,36.0,0.0,15.0,267.0,86.0,57.7,66.5,100.0
+Ours: Router + cost gate,5625.8,9.15,40.0,0.0,9.0,228.0,142.0,100.0,62.4,95.1

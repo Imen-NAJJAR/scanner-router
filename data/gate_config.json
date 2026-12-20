@@ -1,0 +1,22 @@
+{
+  "costs": {
+    "BREACH": {
+      "Low": 20,
+      "Medium": 50,
+      "High": 100
+    },
+    "CANARY_OVERHEAD": 3,
+    "CANARY_DETECT": 0.5,
+    "CANARY_EXPOSURE": 0.05,
+    "REVIEW_COST": 10,
+    "REVIEW_CATCH": 0.8,
+    "BLOCK_VULN": 5,
+    "FALSE_ALARM": 30,
+    "MISSED_DEADLINE": 20
+  },
+  "d_thresholds": {
+    "Low": 0.69,
+    "Medium": 0.43,
+    "High": 0.21
+  }
+}

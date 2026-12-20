@@ -1,0 +1,99 @@
+# Deadline-aware security scan: a live demo of the router.
+# On every push to main, and on demand with your own time budget, GitHub:
+#   1. decides which scanners fit the budget (the same order as the router: secrets, Bandit, then CodeQL),
+#   2. runs only those scanners,
+#   3. shows the decision on the run's summary page and saves the results as a downloadable artifact.
+# The planned times are the ones measured on the laptop (slowest of 3 runs, data/router_config.json).
+
+name: Deadline-aware security scan
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      time_budget:
+        description: "Seconds the developer can wait for the security scan"
+        required: true
+        default: "60"
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      TIME_BUDGET: ${{ github.event.inputs.time_budget || '60' }}
+      SECRETS_S: "1.3"     # gitleaks + detect-secrets
+      BANDIT_S: "4.5"
+      CODEQL_S: "34.4"
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Router - choose the scanners that fit the time budget
+        id: router
+        run: |
+          python - <<'EOF'
+          import os
+          budget = float(os.environ["TIME_BUDGET"])
+          left, plan = budget, {}
+          for tool, key in [("secrets", "SECRETS_S"), ("bandit", "BANDIT_S"), ("codeql", "CODEQL_S")]:
+              need = float(os.environ[key])
+              plan[tool] = need <= left
+              if plan[tool]:
+                  left -= need
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              for tool, run in plan.items():
+                  f.write(f"{tool}={'true' if run else 'false'}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"## Router decision (time budget: {budget:.0f} s)\n\n| Scanner | Runs? |\n|---|---|\n")
+              for tool, run in plan.items():
+                  f.write(f"| {tool} | {'yes' if run else 'no, does not fit'} |\n")
+              f.write(f"\nPlanned scan time: {budget - left:.1f} s of {budget:.0f} s\n")
+          EOF
+
+      - name: Install the fast scanners
+        run: pip install "bandit[sarif]" detect-secrets
+
+      - name: Secrets scan (detect-secrets)
+        if: steps.router.outputs.secrets == 'true'
+        run: detect-secrets scan > detect-secrets.json
+
+      - name: Code scan (Bandit)
+        if: steps.router.outputs.bandit == 'true'
+        run: bandit -r . -f sarif -o bandit.sarif --exit-zero
+
+      - name: Code scan (CodeQL) - set up
+        if: steps.router.outputs.codeql == 'true'
+        uses: github/codeql-action/init@v4
+        with:
+          languages: python
+          build-mode: none
+          queries: security-extended
+
+      - name: Code scan (CodeQL) - analyse
+        if: steps.router.outputs.codeql == 'true'
+        uses: github/codeql-action/analyze@v4
+        with:
+          output: codeql-results
+          upload: never
+
+      - name: Save the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: security-scan-results
+          path: |
+            detect-secrets.json
+            bandit.sarif
+            codeql-results/
+          if-no-files-found: ignore

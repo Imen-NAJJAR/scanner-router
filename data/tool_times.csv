@@ -1,0 +1,9 @@
+tool,group,median_s,min_s,max_s,runs
+gitleaks,secrets,0.52,0.47,0.53,3
+detect-secrets,secrets,0.67,0.66,0.76,3
+trivy,deps,1.41,1.28,1.63,3
+bandit,sast,4.3,3.07,4.5,3
+pip-audit,deps,25.95,24.37,57.24,3
+semgrep,sast,29.35,27.72,31.05,3
+codeql,sast,32.32,32.23,34.41,3
+osv-scanner,deps,45.33,41.23,47.0,3

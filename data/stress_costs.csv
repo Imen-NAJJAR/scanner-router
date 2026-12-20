@@ -1,0 +1,12 @@
+stress test,best baseline,our saving %,ours cheapest,our reviews
+Reference costs,C: Router + static,21.5,True,142
+Breaches half as costly,D: Router + tuned threshold,8.6,True,7
+Breaches twice as costly,D: Router + tuned threshold,17.6,True,292
+False alarms cheap (15),D: Router + tuned threshold,3.7,True,0
+False alarms costly (60),D: Router + tuned threshold,24.3,True,148
+Reviews cheap (5),C: Router + static,38.4,True,377
+Reviews costly (25),C: Router + static,18.6,True,0
+Reviews very costly (40),C: Router + static,18.6,True,0
+Canary rarely notices (20 %),C: Router + static,13.9,True,242
+Canary often notices (80 %),C: Router + static,47.5,True,0
+Missed deadline costly (60),C: Router + static,21.5,True,142
