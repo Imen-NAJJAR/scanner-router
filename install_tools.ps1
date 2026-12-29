@@ -1,141 +1,50 @@
-r"""
-run_scanners.py  -  runs every security scanner on the OWASP Benchmark and times it.
+# Installs the scanners with fixed versions and checks their SHA-256 fingerprints.
+# Usage:  .\install_tools.ps1
+#         .\install_tools.ps1 -ToolsDir tools_test     (install in another folder, for testing)
+param([string]$ToolsDir = "$PSScriptRoot\tools")
 
-Usage (in the VS Code terminal, with (venv) active, inside the scanner-router folder):
-    python run_scanners.py                       # run every installed tool once
-    python run_scanners.py --repeats 3           # run each tool 3 times (more reliable timing)
-    python run_scanners.py --only bandit codeql  # run only some tools
+$ErrorActionPreference = "Stop"                # stop at the first error
+$ProgressPreference = "SilentlyContinue"       # makes downloads much faster
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-Results:
-    results\<tool>.sarif         code scanners (SAST)  -> scored by the Step 2 notebook
-    results\other\<tool>.*       secret and dependency scanners -> timed, not scored
-    data\scan_times.csv          one row per run: tool, seconds, status
-    logs\<tool>.log              what each tool printed (look here if a tool fails)
-"""
-import argparse, csv, os, shutil, subprocess, sys, time
-from pathlib import Path
+$Tools = @(
+    @{ Name = "gitleaks"
+       Url  = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip"
+       Hash = "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e" },
+    @{ Name = "trivy"
+       Url  = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_windows-64bit.zip"
+       Hash = "a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb" },
+    @{ Name = "osv-scanner"
+       Url  = "https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_windows_amd64.exe"
+       Hash = "ab2fb619a98d3288f99d275e4076054abf70d0acdc79b27a88c083533d2aed47" }
+)
 
-ROOT = Path(__file__).resolve().parent
-BENCH = ROOT / "BenchmarkPython"
-RESULTS, OTHER = ROOT / "results", ROOT / "results" / "other"
-DATA, LOGS, TOOLS_DIR, DB = ROOT / "data", ROOT / "logs", ROOT / "tools", ROOT / "db"
-PY = sys.executable
+function Install-Tool($Tool) {
+    $file = Join-Path $Temp (Split-Path $Tool.Url -Leaf)
+    Write-Host "Downloading $($Tool.Name) ..."
+    Invoke-WebRequest $Tool.Url -OutFile $file -UseBasicParsing
 
-
-def find(exe):
-    """Look for a tool in tools\\, tools\\<name>\\, ~\\<name>-home\\<name>\\ (CodeQL), the venv, then the PATH."""
-    for cand in (TOOLS_DIR / f"{exe}.exe", TOOLS_DIR / exe / f"{exe}.exe",
-                 Path.home() / f"{exe}-home" / exe / f"{exe}.exe", Path(PY).parent / f"{exe}.exe"):
-        if cand.exists():
-            return str(cand)
-    return shutil.which(exe)
-
-
-def py_module(module):
-    try:
-        __import__(module)
-        return True
-    except ImportError:
-        return False
-
-
-# Each tool: group, the program it needs, its output file, and the command(s) to run.
-# "stdout": True means the tool prints its report and we save that text to the output file.
-def tool_specs():
-    b = str(BENCH)
-    return {
-        # ---- code scanners (SAST): scored against the answer key ----
-        "bandit": dict(group="sast", needs=py_module("bandit"), out=RESULTS / "bandit.sarif",
-                       cmds=[[PY, "-m", "bandit", "-r", b, "-f", "sarif", "-o", "{out}", "-q"]]),
-        "semgrep": dict(group="sast", needs=find("semgrep"), out=RESULTS / "semgrep.sarif",
-                        cmds=[[find("semgrep") or "semgrep", "scan", "--config", "auto", "--sarif",
-                               "--output", "{out}", "--quiet", b]]),
-        "codeql": dict(group="sast", needs=find("codeql"), out=RESULTS / "codeql.sarif",
-                       cmds=[[find("codeql") or "codeql", "database", "create", str(DB / "codeql-python"),
-                              "--language=python", "--source-root", b, "--overwrite", "--threads=0"],
-                             [find("codeql") or "codeql", "database", "analyze", str(DB / "codeql-python"),
-                              "codeql/python-queries:codeql-suites/python-security-extended.qls",
-                              "--format=sarif-latest", "--output={out}", "--threads=0"]]),
-        "snyk": dict(group="sast", needs=find("snyk"), out=RESULTS / "snyk.sarif",
-                     cmds=[[find("snyk") or "snyk", "code", "test", b, "--sarif-file-output={out}"]]),
-        # ---- secret scanners: timed, not scored (the Benchmark has no secrets category) ----
-        "gitleaks": dict(group="secrets", needs=find("gitleaks"), out=OTHER / "gitleaks.sarif",
-                         cmds=[[find("gitleaks") or "gitleaks", "dir", b, "--report-format", "sarif",
-                                "--report-path", "{out}", "--no-banner", "--exit-code", "0"]]),
-        "detect-secrets": dict(group="secrets", needs=py_module("detect_secrets"), out=OTHER / "detect-secrets.json",
-                               stdout=True, cmds=[[PY, "-m", "detect_secrets", "scan", b]]),
-        # ---- dependency scanners: timed, not scored ----
-        "pip-audit": dict(group="deps", needs=py_module("pip_audit"), out=OTHER / "pip-audit.json",
-                          cmds=[[PY, "-m", "pip_audit", "-r", str(BENCH / "requirements.txt"),
-                                 "-f", "json", "-o", "{out}"]]),
-        "osv-scanner": dict(group="deps", needs=find("osv-scanner"), out=OTHER / "osv-scanner.sarif",
-                            stdout=True, cmds=[[find("osv-scanner") or "osv-scanner", "scan", "source",
-                                                "--format", "sarif", "-r", b]]),
-        "trivy": dict(group="deps", needs=find("trivy"), out=OTHER / "trivy.sarif",
-                      cmds=[[find("trivy") or "trivy", "fs", "--scanners", "vuln,secret,misconfig",
-                             "--format", "sarif", "--output", "{out}", "--quiet", b]]),
+    $actual = (Get-FileHash $file -Algorithm SHA256).Hash
+    if ($actual -ne $Tool.Hash) {
+        throw "$($Tool.Name): wrong SHA-256, nothing installed. Expected $($Tool.Hash), got $actual"
     }
 
+    $exe = Join-Path $ToolsDir "$($Tool.Name).exe"
+    if ($file -like "*.zip") {
+        $folder = Join-Path $Temp $Tool.Name
+        Expand-Archive $file -DestinationPath $folder -Force
+        Copy-Item (Join-Path $folder "$($Tool.Name).exe") $exe -Force
+    } else {
+        Copy-Item $file $exe -Force
+    }
+    Write-Host "  OK: fingerprint correct, installed in $exe"
+}
 
-def run_tool(name, spec, run_no):
-    out = spec["out"]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        out.unlink()                                   # never score an old result by mistake
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-    log = LOGS / f"{name}.log"
-    start = time.perf_counter()
-    with open(log, "a", encoding="utf-8") as lf:
-        lf.write(f"\n===== run {run_no} =====\n")
-        for cmd in spec["cmds"]:
-            cmd = [c.replace("{out}", str(out)) for c in cmd]
-            lf.write("> " + " ".join(cmd) + "\n"); lf.flush()
-            try:
-                proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True,
-                                      encoding="utf-8", errors="replace", timeout=3600)
-            except Exception as e:                     # tool crashed or could not start
-                lf.write(f"ERROR: {e}\n")
-                return time.perf_counter() - start, f"error: {e.__class__.__name__}"
-            lf.write(proc.stdout[-20000:] + "\n" + proc.stderr[-20000:] + "\n")
-            if spec.get("stdout"):
-                out.write_text(proc.stdout, encoding="utf-8")
-    seconds = time.perf_counter() - start
-    # Many scanners return a non-zero code just because they FOUND something, so we judge
-    # success by the output file instead of the exit code.
-    ok = out.exists() and out.stat().st_size > 0
-    return seconds, "ok" if ok else "no output (see logs)"
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--repeats", type=int, default=1)
-    ap.add_argument("--only", nargs="*")
-    args = ap.parse_args()
-    for d in (RESULTS, OTHER, DATA, LOGS, DB):
-        d.mkdir(parents=True, exist_ok=True)
-
-    specs = tool_specs()
-    names = args.only or list(specs)
-    times_file = DATA / "scan_times.csv"
-    new_file = not times_file.exists()
-    with open(times_file, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if new_file:
-            w.writerow(["tool", "group", "run", "seconds", "status", "timestamp"])
-        for name in names:
-            spec = specs.get(name)
-            if spec is None:
-                print(f"? {name}: unknown tool name"); continue
-            if not spec["needs"]:
-                print(f"- {name:15s} skipped (not installed)"); continue
-            for r in range(1, args.repeats + 1):
-                print(f"> {name:15s} run {r}/{args.repeats} ...", end=" ", flush=True)
-                secs, status = run_tool(name, spec, r)
-                print(f"{secs:8.1f} s   {status}")
-                w.writerow([name, spec["group"], r, round(secs, 3), status, time.strftime("%Y-%m-%d %H:%M:%S")])
-                f.flush()
-    print(f"\nTimes saved to {times_file}. Tool output logs are in {LOGS}.")
-
-
-if __name__ == "__main__":
-    main()
+$Temp = Join-Path ([IO.Path]::GetTempPath()) "scanner-router-install"
+New-Item -ItemType Directory -Force $ToolsDir, $Temp | Out-Null
+try {
+    foreach ($tool in $Tools) { Install-Tool $tool }
+    Write-Host "All tools are installed."
+} finally {
+    Remove-Item $Temp -Recurse -Force          # always clean up, even after an error
+}
