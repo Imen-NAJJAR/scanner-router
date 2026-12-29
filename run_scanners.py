@@ -95,7 +95,7 @@ def run_tool(name, spec, run_no):
             cmd = [c.replace("{out}", str(out)) for c in cmd]
             lf.write("> " + " ".join(cmd) + "\n"); lf.flush()
             try:
-                proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True,
+                proc = subprocess.run(cmd, cwd=spec.get("cwd", ROOT), env=env, capture_output=True, text=True,
                                       encoding="utf-8", errors="replace", timeout=3600)
             except Exception as e:                     # tool crashed or could not start
                 lf.write(f"ERROR: {e}\n")
