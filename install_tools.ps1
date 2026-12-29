@@ -1,7 +1,7 @@
 # Installs the scanners with fixed versions and checks their SHA-256 fingerprints.
 # Usage:  .\install_tools.ps1
 #         .\install_tools.ps1 -ToolsDir tools_test     (install in another folder, for testing)
-param([string]$ToolsDir = "$PSScriptRoot\tools")
+param([string]$ToolsDir = "$PSScriptRoot\tools", [switch]$WithCodeQL)
 
 $ErrorActionPreference = "Stop"                # stop at the first error
 $ProgressPreference = "SilentlyContinue"       # makes downloads much faster
@@ -19,6 +19,12 @@ $Tools = @(
        Hash = "ab2fb619a98d3288f99d275e4076054abf70d0acdc79b27a88c083533d2aed47" }
 )
 
+if ($WithCodeQL) {                             # optional, because it is a very big download
+    $Tools += @{ Name = "codeql"
+       Url  = "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-win64.tar.gz"
+       Hash = "567208220678647fa65691b3b697beea6d942c3c751bb3719575a36222929c56" }
+}
+
 function Install-Tool($Tool) {
     $file = Join-Path $Temp (Split-Path $Tool.Url -Leaf)
     Write-Host "Downloading $($Tool.Name) ..."
@@ -29,6 +35,12 @@ function Install-Tool($Tool) {
         throw "$($Tool.Name): wrong SHA-256, nothing installed. Expected $($Tool.Hash), got $actual"
     }
 
+    if ($file -like "*.tar.gz") {              # CodeQL: a whole folder, not one program
+        tar -xzf $file -C $ToolsDir
+        if ($LASTEXITCODE -ne 0) { throw "$($Tool.Name): could not unpack" }
+        Write-Host "  OK: fingerprint correct, installed in $ToolsDir"
+        return
+    }
     $exe = Join-Path $ToolsDir "$($Tool.Name).exe"
     if ($file -like "*.zip") {
         $folder = Join-Path $Temp $Tool.Name
