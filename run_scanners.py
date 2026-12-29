@@ -12,7 +12,7 @@ Results:
     data\scan_times.csv          one row per run: tool, seconds, status
     logs\<tool>.log              what each tool printed (look here if a tool fails)
 """
-import argparse, csv, os, shutil, subprocess, sys, time, json
+import argparse, csv, os, shutil, subprocess, sys, time, json, signal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -80,8 +80,28 @@ def tool_specs():
                              "--format", "sarif", "--output", "{out}", "--quiet", b]]),
     }
 
+def stop_tree(proc):
+    """Stop a program and all the helper programs it started."""
+    if os.name == "nt":                                # Windows
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+    else:                                              # Linux and macOS
+        os.killpg(proc.pid, signal.SIGKILL)
 
-def run_tool(name, spec, run_no):
+
+def run_command(cmd, cwd, env, limit):
+    """Run one command; if it is slower than limit (seconds), stop it and its helpers."""
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        stop_tree(proc)
+        proc.communicate()                             # wait until everything is really closed
+        raise                                          # tell run_tool() that the time is over
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
+def run_tool(name, spec, run_no, limit):
     out = spec["out"]
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
@@ -95,9 +115,14 @@ def run_tool(name, spec, run_no):
             cmd = [c.replace("{out}", str(out)) for c in cmd]
             lf.write("> " + " ".join(cmd) + "\n"); lf.flush()
             try:
-                proc = subprocess.run(cmd, cwd=spec.get("cwd", ROOT), env=env, capture_output=True, text=True,
-                                      encoding="utf-8", errors="replace", timeout=3600)
-            except Exception as e:                     # tool crashed or could not start
+                left = max(0.1, limit - (time.perf_counter() - start))
+                proc = run_command(cmd, spec.get("cwd", ROOT), env, left)
+            except subprocess.TimeoutExpired:          # too slow: stopped at the limit
+                lf.write(f"TIMEOUT: stopped after {limit} s\n")
+                out.unlink(missing_ok=True)
+                return time.perf_counter() - start, "timeout"
+            except Exception as e:
+                # tool crashed or could not start
                 lf.write(f"ERROR: {e}\n")
                 return time.perf_counter() - start, f"error: {e.__class__.__name__}"
             lf.write(proc.stdout[-20000:] + "\n" + proc.stderr[-20000:] + "\n")
@@ -131,6 +156,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--timeout", type=float, default=3600, help="maximum seconds for each tool")
     args = ap.parse_args()
     for d in (RESULTS, OTHER, DATA, LOGS, DB):
         d.mkdir(parents=True, exist_ok=True)
@@ -151,7 +177,7 @@ def main():
                 print(f"- {name:15s} skipped (not installed)"); continue
             for r in range(1, args.repeats + 1):
                 print(f"> {name:15s} run {r}/{args.repeats} ...", end=" ", flush=True)
-                secs, status = run_tool(name, spec, r)
+                secs, status = run_tool(name, spec, r, args.timeout)
                 found = ""
                 if status == "ok":
                     n = count_findings(spec["out"])
