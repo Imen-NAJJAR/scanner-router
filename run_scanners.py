@@ -12,7 +12,7 @@ Results:
     data\scan_times.csv          one row per run: tool, seconds, status
     logs\<tool>.log              what each tool printed (look here if a tool fails)
 """
-import argparse, csv, os, shutil, subprocess, sys, time
+import argparse, csv, os, shutil, subprocess, sys, time, json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -45,7 +45,7 @@ def tool_specs():
     b = str(BENCH)
     return {
         # ---- code scanners (SAST): scored against the answer key ----
-        "bandit": dict(group="sast", needs=py_module("bandit"), out=RESULTS / "bandit.sarif",
+        "bandit": dict(group="sast",ok_codes={0, 1}, needs=py_module("bandit"), out=RESULTS / "bandit.sarif",
                        cmds=[[PY, "-m", "bandit", "-r", b, "-f", "sarif", "-o", "{out}", "-q"]]),
         "semgrep": dict(group="sast", needs=find("semgrep"), out=RESULTS / "semgrep.sarif",
                         cmds=[[find("semgrep") or "semgrep", "scan", "--config", "auto", "--sarif",
@@ -100,14 +100,21 @@ def run_tool(name, spec, run_no):
             except Exception as e:                     # tool crashed or could not start
                 lf.write(f"ERROR: {e}\n")
                 return time.perf_counter() - start, f"error: {e.__class__.__name__}"
-            lf.write(proc.stdout[-20000:] + "\n" + proc.stderr[-20000:] + "\n")
+            lf.write(f"exit code: {proc.returncode}\n")
             if spec.get("stdout"):
                 out.write_text(proc.stdout, encoding="utf-8")
+                if proc.returncode not in spec.get("ok_codes", {0}):
+                    out.unlink(missing_ok=True)            # never score the report of a failed scan
+                    return time.perf_counter() - start, f"failed (exit code {proc.returncode})"
     seconds = time.perf_counter() - start
     # Many scanners return a non-zero code just because they FOUND something, so we judge
     # success by the output file instead of the exit code.
-    ok = out.exists() and out.stat().st_size > 0
-    return seconds, "ok" if ok else "no output (see logs)"
+    try:
+        json.loads(out.read_text(encoding="utf-8-sig"))    # SARIF is also JSON
+    except (OSError, ValueError):                      # file missing, or not valid JSON
+        out.unlink(missing_ok=True)
+        return seconds, "failed (no valid report)"
+    return seconds, "ok"
 
 
 def main():
