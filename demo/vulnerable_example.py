@@ -7,7 +7,7 @@ import sqlite3
 from flask import Flask, request
 
 app = Flask(__name__)
-API_TOKEN = "demo-token-1234567890abcdef"          # hard-coded secret (detect-secrets)
+DB_PASSWORD = "demo-password-not-real-42"           # hard-coded secret (detect-secrets)
 
 
 @app.route("/ping")
