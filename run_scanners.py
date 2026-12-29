@@ -118,6 +118,15 @@ def run_tool(name, spec, run_no):
     return seconds, "ok"
 
 
+def count_findings(path):
+    """Count the problems in a report (each tool family has its own format)."""
+    report = json.loads(path.read_text(encoding="utf-8-sig"))
+    if "runs" in report:                               # SARIF: most tools
+        return sum(len(run.get("results") or []) for run in report["runs"])
+    if "dependencies" in report:                       # pip-audit
+        return sum(len(dep.get("vulns", [])) for dep in report["dependencies"])
+    return sum(len(found) for found in report["results"].values())    # detect-secrets
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeats", type=int, default=1)
@@ -143,7 +152,8 @@ def main():
             for r in range(1, args.repeats + 1):
                 print(f"> {name:15s} run {r}/{args.repeats} ...", end=" ", flush=True)
                 secs, status = run_tool(name, spec, r)
-                print(f"{secs:8.1f} s   {status}")
+                found = f"{count_findings(spec['out'])} findings" if status == "ok" else ""
+                print(f"{secs:8.1f} s   {status}   {found}")                
                 w.writerow([name, spec["group"], r, round(secs, 3), status, time.strftime("%Y-%m-%d %H:%M:%S")])
                 f.flush()
     print(f"\nTimes saved to {times_file}. Tool output logs are in {LOGS}.")
