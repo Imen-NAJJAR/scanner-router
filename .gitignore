@@ -1,4 +1,8 @@
 venv/
 BenchmarkPython/
 results/
-tools/`ndb/`nlogs/
+tools/
+db/
+logs/
+__pycache__/
+.ipynb_checkpoints/
