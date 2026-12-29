@@ -63,7 +63,8 @@ def tool_specs():
                          cmds=[[find("gitleaks") or "gitleaks", "dir", b, "--report-format", "sarif",
                                 "--report-path", "{out}", "--no-banner", "--exit-code", "0"]]),
         "detect-secrets": dict(group="secrets", needs=py_module("detect_secrets"), out=OTHER / "detect-secrets.json",
-                               stdout=True, cmds=[[PY, "-m", "detect_secrets", "scan", b]]),
+                         stdout=True, cwd=BENCH,
+                                cmds=[[PY, "-m", "detect_secrets", "scan", "."]]),
         # ---- dependency scanners: timed, not scored ----
         "pip-audit": dict(group="deps", needs=py_module("pip_audit"), out=OTHER / "pip-audit.json",
                           cmds=[[PY, "-m", "pip_audit", "-r", str(BENCH / "requirements.txt"),
