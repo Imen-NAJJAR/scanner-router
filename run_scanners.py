@@ -59,7 +59,7 @@ def tool_specs():
         "snyk": dict(group="sast", ok_codes={0, 1}, needs=find("snyk"), out=RESULTS / "snyk.sarif",
                      cmds=[[find("snyk") or "snyk", "code", "test", b, "--sarif-file-output={out}"]]),
         # ---- secret scanners: timed, not scored (the Benchmark has no secrets category) ----
-        "gitleaks": dict(group="secrets", needs=find("gitleaks"), out=OTHER / "gitleaks.sarif",
+        "gitleaks": dict(group="secrets", zero_ok=True, needs=find("gitleaks"), out=OTHER / "gitleaks.sarif",
                          cmds=[[find("gitleaks") or "gitleaks", "dir", b, "--report-format", "sarif",
                                 "--report-path", "{out}", "--no-banner", "--exit-code", "0"]]),
         "detect-secrets": dict(group="secrets", needs=py_module("detect_secrets"), out=OTHER / "detect-secrets.json",
@@ -108,8 +108,8 @@ def run_tool(name, spec, run_no):
                 out.unlink(missing_ok=True)            # never score the report of a failed scan
                 return time.perf_counter() - start, f"failed (exit code {proc.returncode})"
     seconds = time.perf_counter() - start
-    # Many scanners return a non-zero code just because they FOUND something, so we judge
-    # success by the output file instead of the exit code.
+
+
     try:
         json.loads(out.read_text(encoding="utf-8-sig"))    # SARIF is also JSON
     except (OSError, ValueError):                      # file missing, or not valid JSON
@@ -152,7 +152,13 @@ def main():
             for r in range(1, args.repeats + 1):
                 print(f"> {name:15s} run {r}/{args.repeats} ...", end=" ", flush=True)
                 secs, status = run_tool(name, spec, r)
-                found = f"{count_findings(spec['out'])} findings" if status == "ok" else ""
+                found = ""
+                if status == "ok":
+                    n = count_findings(spec["out"])
+                    if n == 0 and not spec.get("zero_ok"):
+                        status = "suspicious (0 findings)"
+                    else:
+                        found = f"{n} findings"                
                 print(f"{secs:8.1f} s   {status}   {found}")                
                 w.writerow([name, spec["group"], r, round(secs, 3), status, time.strftime("%Y-%m-%d %H:%M:%S")])
                 f.flush()
