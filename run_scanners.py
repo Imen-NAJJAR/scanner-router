@@ -56,7 +56,7 @@ def tool_specs():
                              [find("codeql") or "codeql", "database", "analyze", str(DB / "codeql-python"),
                               "codeql/python-queries:codeql-suites/python-security-extended.qls",
                               "--format=sarif-latest", "--output={out}", "--threads=0"]]),
-        "snyk": dict(group="sast", needs=find("snyk"), out=RESULTS / "snyk.sarif",
+        "snyk": dict(group="sast", ok_codes={0, 1}, needs=find("snyk"), out=RESULTS / "snyk.sarif",
                      cmds=[[find("snyk") or "snyk", "code", "test", b, "--sarif-file-output={out}"]]),
         # ---- secret scanners: timed, not scored (the Benchmark has no secrets category) ----
         "gitleaks": dict(group="secrets", needs=find("gitleaks"), out=OTHER / "gitleaks.sarif",
@@ -66,10 +66,10 @@ def tool_specs():
                          stdout=True, cwd=BENCH,
                                 cmds=[[PY, "-m", "detect_secrets", "scan", "."]]),
         # ---- dependency scanners: timed, not scored ----
-        "pip-audit": dict(group="deps", needs=py_module("pip_audit"), out=OTHER / "pip-audit.json",
+        "pip-audit": dict(group="deps", ok_codes={0, 1}, needs=py_module("pip_audit"), out=OTHER / "pip-audit.json",
                           cmds=[[PY, "-m", "pip_audit", "-r", str(BENCH / "requirements.txt"),
                                  "-f", "json", "-o", "{out}"]]),
-        "osv-scanner": dict(group="deps", needs=find("osv-scanner"), out=OTHER / "osv-scanner.sarif",
+        "osv-scanner": dict(group="deps", ok_codes={0, 1},needs=find("osv-scanner"), out=OTHER / "osv-scanner.sarif",
                             # point at the dependency file directly: on Windows, the folder walk (-r)
                             # misreads full paths and starts from C:\ instead of the Benchmark folder
                             stdout=True, cmds=[[find("osv-scanner") or "osv-scanner", "scan", "source",
@@ -100,12 +100,13 @@ def run_tool(name, spec, run_no):
             except Exception as e:                     # tool crashed or could not start
                 lf.write(f"ERROR: {e}\n")
                 return time.perf_counter() - start, f"error: {e.__class__.__name__}"
+            lf.write(proc.stdout[-20000:] + "\n" + proc.stderr[-20000:] + "\n")
             lf.write(f"exit code: {proc.returncode}\n")
             if spec.get("stdout"):
                 out.write_text(proc.stdout, encoding="utf-8")
-                if proc.returncode not in spec.get("ok_codes", {0}):
-                    out.unlink(missing_ok=True)            # never score the report of a failed scan
-                    return time.perf_counter() - start, f"failed (exit code {proc.returncode})"
+            if proc.returncode not in spec.get("ok_codes", {0}):
+                out.unlink(missing_ok=True)            # never score the report of a failed scan
+                return time.perf_counter() - start, f"failed (exit code {proc.returncode})"
     seconds = time.perf_counter() - start
     # Many scanners return a non-zero code just because they FOUND something, so we judge
     # success by the output file instead of the exit code.
