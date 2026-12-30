@@ -21,3 +21,6 @@ def test_crash(tmp_path, monkeypatch):
 
 def test_slow_scan(tmp_path, monkeypatch):
     assert run_fake(tmp_path, monkeypatch, "import time; time.sleep(60)", limit=1) == "timeout"
+
+def test_cut_report(tmp_path, monkeypatch):
+    assert run_fake(tmp_path, monkeypatch, "print('{\"runs\": [')") == "failed (no valid report)"
