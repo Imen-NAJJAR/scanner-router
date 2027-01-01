@@ -1,0 +1,10 @@
+{
+  "bandit": 3.74,
+  "semgrep": 31.96,
+  "codeql": 50.68,
+  "gitleaks": 0.62,
+  "detect-secrets": 8.52,
+  "pip-audit": 90.24,
+  "osv-scanner": 52.06,
+  "trivy": 6.98
+}
