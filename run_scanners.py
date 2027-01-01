@@ -157,18 +157,19 @@ def main():
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--timeout", type=float, default=3600, help="maximum seconds for each tool")
+    ap.add_argument("--session", default="", help="name of this group of measurements")
     args = ap.parse_args()
     for d in (RESULTS, OTHER, DATA, LOGS, DB):
         d.mkdir(parents=True, exist_ok=True)
 
     specs = tool_specs()
     names = args.only or list(specs)
-    times_file = DATA / "scan_times.csv"
+    times_file = DATA / "scan_times_v2.csv"
     new_file = not times_file.exists()
     with open(times_file, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new_file:
-            w.writerow(["tool", "group", "run", "seconds", "status", "timestamp"])
+            w.writerow(["tool", "group", "run", "seconds", "status", "timestamp","session"])
         for name in names:
             spec = specs.get(name)
             if spec is None:
@@ -186,7 +187,7 @@ def main():
                     else:
                         found = f"{n} findings"                
                 print(f"{secs:8.1f} s   {status}   {found}")                
-                w.writerow([name, spec["group"], r, round(secs, 3), status, time.strftime("%Y-%m-%d %H:%M:%S")])
+                w.writerow([name, spec["group"], r, round(secs, 3), status, time.strftime("%Y-%m-%d %H:%M:%S"), args.session])
                 f.flush()
     print(f"\nTimes saved to {times_file}. Tool output logs are in {LOGS}.")
 
